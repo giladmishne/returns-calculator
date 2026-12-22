@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Investment returns vs. inflation</title>
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--border:rgba(11,11,11,.10);
+--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--bad:#dc3c3d}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--border:rgba(255,255,255,.10);
+--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--bad:#eb6263}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:0 0 12px}
+p{margin:0 0 8px}.muted{color:var(--ink2)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;margin-top:16px}
+form{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;color:var(--ink2);font-size:12px}
+input[type=number]{font:inherit;font-size:16px;width:130px;padding:6px 8px;border:1px solid var(--axis);border-radius:6px;background:var(--surface);color:var(--ink)}
+button{font:inherit;padding:6px 10px;border:1px solid var(--axis);border-radius:6px;background:var(--surface);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#error{color:var(--bad);margin-top:8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-top:16px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px}
+.tile .k{color:var(--ink2);font-size:12px}.tile .v{font-size:26px;font-weight:600;margin:2px 0}
+.tile .s{color:var(--ink2);font-size:12px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;text-align:right;border-bottom:1px solid var(--grid);white-space:nowrap}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--surface)}
+thead th{color:var(--ink2);font-weight:500;font-size:12px}
+tr.group td{color:var(--ink2);font-size:12px;padding-top:14px;font-weight:600}
+.neg{color:var(--bad)}
+#legend{margin:10px 0 4px}
+#legend button{display:flex;align-items:center}
+#legend button[aria-pressed=false]{opacity:.4}
+#legend button[aria-pressed=true]{background:var(--surface);color:var(--ink);border-color:var(--axis)}
+#chartwrap{position:relative}
+svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
+svg text{fill:var(--ink2);font-size:11px;font-variant-numeric:tabular-nums}
+#tip{position:absolute;pointer-events:none;display:none;background:var(--surface);border:1px solid var(--axis);border-radius:8px;padding:8px 10px;font-size:12px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+#tip div{display:flex;gap:12px;justify-content:space-between}
+details summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>What would it be worth?</h1>
+<p class="muted">US stocks, bonds, gold, cash and housing against inflation. Money goes in at the start of the first year and is valued at the end of the last year.</p>
+
+<section class="card">
+<form id="form" onsubmit="return false">
+<label>Amount (USD)<input id="amount" type="number" min="0.01" step="any" value="100"></label>
+<label>Start year<input id="start" type="number" step="1" value="1971"></label>
+<label>End year<input id="end" type="number" step="1" value="2003"></label>
+<div class="row" id="presets"></div>
+</form>
+<div id="error" role="alert"></div>
+</section>
+
+<div id="results">
+<div class="tiles" id="tiles"></div>
+
+<section class="card">
+<h2 id="charttitle">Growth over time</h2>
+<div class="row">
+<button id="real" aria-pressed="false">Adjust for inflation</button>
+<button id="log" aria-pressed="true">Log scale</button>
+</div>
+<div class="row" id="legend"></div>
+<div id="chartwrap"><svg id="chart" role="img" aria-label="Value of the investment at each year end"></svg><div id="tip"></div></div>
+</section>
+
+<section class="card">
+<h2>Comparison</h2>
+<div class="scroll"><table id="stats"></table></div>
+</section>
+
+<section class="card">
+<details><summary>Year-by-year returns</summary><div class="scroll"><table id="years"></table></div></details>
+</section>
+</div>
+
+<section class="card muted">
+<p><b>Sources.</b> Asset returns and year-end gold prices: Aswath Damodaran, NYU Stern, <a href="https://pages.stern.nyu.edu/~adamodar/pc/datasets/histretSP.xls">histretSP.xls</a>. Inflation: CPI-U, not seasonally adjusted (FRED series CPIAUCNS), December to December. Full calendar years 1928–2025.</p>
+<p><b>What the series mean.</b> Stocks: S&amp;P 500 with dividends reinvested. Treasury bonds: 10-year, total return. Corporate bonds: Baa rated. Cash: 3-month T-bills. Home prices: price change only, with no rent, upkeep, property tax or mortgage. Gold: price change only.</p>
+<p><b>Caveats.</b> No taxes, fees or trading costs. Gold's price was fixed by the government for much of the period before 1971, and private US ownership was restricted from 1933 to 1974. Volatility and drawdown use year-end values, so falls within a year are not captured. Calculators that use annual-average CPI will give slightly different inflation figures.</p>
+</section>
+</main>
+<script>
+const DATA = [{"year":1928,"stocks":0.438112,"cash":0.0308,"bonds":0.008355,"corp":0.032196,"homes":0.014911,"gold":0.000969,"cpi":-0.011561},{"year":1929,"stocks":-0.082979,"cash":0.0316,"bonds":0.042038,"corp":0.030179,"homes":-0.020568,"gold":-0.001452,"cpi":0.005848},{"year":1930,"stocks":-0.251236,"cash":0.0455,"bonds":0.045409,"corp":0.005398,"homes":-0.043,"gold":0.000969,"cpi":-0.063953},{"year":1931,"stocks":-0.438375,"cash":0.0231,"bonds":-0.025589,"corp":-0.156808,"homes":-0.081505,"gold":-0.17385,"cpi":-0.093168},{"year":1932,"stocks":-0.086424,"cash":0.0107,"bonds":0.087903,"corp":0.235896,"homes":-0.104664,"gold":0.212778,"cpi":-0.10274},{"year":1933,"stocks":0.499822,"cash":0.0096,"bonds":0.018553,"corp":0.129669,"homes":-0.038119,"gold":0.272595,"cpi":0.007634},{"year":1934,"stocks":-0.011886,"cash":0.002783,"bonds":0.079634,"corp":0.188164,"homes":0.029062,"gold":0.317509,"cpi":0.015152},{"year":1935,"stocks":0.467404,"cash":0.001675,"bonds":0.04472,"corp":0.133077,"homes":0.097658,"gold":0.004324,"cpi":0.029851},{"year":1936,"stocks":0.319434,"cash":0.001725,"bonds":0.050179,"corp":0.113838,"homes":0.032186,"gold":0.000861,"cpi":0.014493},{"year":1937,"stocks":-0.353367,"cash":0.002758,"bonds":0.013791,"corp":-0.044162,"homes":0.025634,"gold":-0.002294,"cpi":0.028571},{"year":1938,"stocks":0.292827,"cash":0.00065,"bonds":0.042132,"corp":0.092359,"homes":-0.008737,"gold":0.001725,"cpi":-0.027778},{"year":1939,"stocks":-0.010976,"cash":0.000458,"bonds":0.044123,"corp":0.079831,"homes":-0.013016,"gold":-0.012339,"cpi":0.0},{"year":1940,"stocks":-0.106729,"cash":0.000358,"bonds":0.054025,"corp":0.086481,"homes":0.033066,"gold":-0.01656,"cpi":0.007143},{"year":1941,"stocks":-0.127715,"cash":0.001292,"bonds":-0.020222,"corp":0.050072,"homes":-0.083846,"gold":0.0,"cpi":0.099291},{"year":1942,"stocks":0.191738,"cash":0.003425,"bonds":0.022949,"corp":0.051799,"homes":0.03333,"gold":0.0,"cpi":0.090323},{"year":1943,"stocks":0.250613,"cash":0.0038,"bonds":0.0249,"corp":0.080447,"homes":0.114463,"gold":0.0,"cpi":0.029586},{"year":1944,"stocks":0.190307,"cash":0.0038,"bonds":0.025776,"corp":0.065659,"homes":0.165842,"gold":0.0,"cpi":0.022989},{"year":1945,"stocks":0.358211,"cash":0.0038,"bonds":0.038044,"corp":0.067999,"homes":0.117774,"gold":0.025406,"cpi":0.022472},{"year":1946,"stocks":-0.084291,"cash":0.0038,"bonds":0.031284,"corp":0.02508,"homes":0.241017,"gold":0.0,"cpi":0.181319},{"year":1947,"stocks":0.052,"cash":0.006008,"bonds":0.009197,"corp":0.002621,"homes":0.212639,"gold":0.0,"cpi":0.088372},{"year":1948,"stocks":0.057046,"cash":0.01045,"bonds":0.01951,"corp":0.03437,"homes":0.020585,"gold":0.0,"cpi":0.029915},{"year":1949,"stocks":0.183032,"cash":0.01115,"bonds":0.046635,"corp":0.053773,"homes":0.000893,"gold":-0.087007,"cpi":-0.020747},{"year":1950,"stocks":0.308055,"cash":0.012033,"bonds":0.004296,"corp":0.042388,"homes":0.036404,"gold":0.095614,"cpi":0.059322},{"year":1951,"stocks":0.236785,"cash":0.015175,"bonds":-0.002953,"corp":-0.00191,"homes":0.060476,"gold":0.0,"cpi":0.06},{"year":1952,"stocks":0.18151,"cash":0.017225,"bonds":0.02268,"corp":0.044412,"homes":0.044067,"gold":-0.003456,"cpi":0.007547},{"year":1953,"stocks":-0.012082,"cash":0.018908,"bonds":0.041438,"corp":0.016201,"homes":0.115166,"gold":0.006936,"cpi":0.007491},{"year":1954,"stocks":0.525633,"cash":0.009375,"bonds":0.032898,"corp":0.061579,"homes":0.009227,"gold":0.005741,"cpi":-0.007435},{"year":1955,"stocks":0.325973,"cash":0.017243,"bonds":-0.013364,"corp":0.020447,"homes":0.0,"gold":-0.000285,"cpi":0.003745},{"year":1956,"stocks":0.074395,"cash":0.026214,"bonds":-0.022558,"corp":-0.023527,"homes":0.009143,"gold":-0.001142,"cpi":0.029851},{"year":1957,"stocks":-0.104574,"cash":0.032246,"bonds":0.06797,"corp":-0.007189,"homes":0.02718,"gold":-0.001143,"cpi":0.028986},{"year":1958,"stocks":0.4372,"cash":0.017665,"bonds":-0.02099,"corp":0.064301,"homes":0.006615,"gold":0.004292,"cpi":0.017606},{"year":1959,"stocks":0.120565,"cash":0.03386,"bonds":-0.026466,"corp":0.015743,"homes":0.001095,"gold":0.0,"cpi":0.017301},{"year":1960,"stocks":0.003365,"cash":0.02873,"bonds":0.116395,"corp":0.066632,"homes":0.007659,"gold":0.004843,"cpi":0.013605},{"year":1961,"stocks":0.266377,"cash":0.023525,"bonds":0.020609,"corp":0.051,"homes":0.009772,"gold":-0.000567,"cpi":0.006711},{"year":1962,"stocks":-0.088115,"cash":0.027724,"bonds":0.056935,"corp":0.064953,"homes":0.003226,"gold":-0.000567,"cpi":0.013333},{"year":1963,"stocks":0.226119,"cash":0.03156,"bonds":0.016842,"corp":0.054645,"homes":0.021436,"gold":-0.003974,"cpi":0.016447},{"year":1964,"stocks":0.164155,"cash":0.035457,"bonds":0.037281,"corp":0.051617,"homes":0.012592,"gold":0.000285,"cpi":0.009709},{"year":1965,"stocks":0.123992,"cash":0.039491,"bonds":0.007189,"corp":0.0319,"homes":0.01658,"gold":0.00057,"cpi":0.019231},{"year":1966,"stocks":-0.09971,"cash":0.048557,"bonds":0.029079,"corp":-0.034454,"homes":0.012232,"gold":0.000285,"cpi":0.034591},{"year":1967,"stocks":0.23803,"cash":0.042935,"bonds":-0.015806,"corp":0.008952,"homes":0.023162,"gold":-0.005124,"cpi":0.030395},{"year":1968,"stocks":0.108149,"cash":0.053376,"bonds":0.032746,"corp":0.048451,"homes":0.041339,"gold":0.12475,"cpi":0.047198},{"year":1969,"stocks":-0.082414,"cash":0.066685,"bonds":-0.05014,"corp":-0.020252,"homes":0.069943,"gold":0.050114,"cpi":0.061972},{"year":1970,"stocks":0.035611,"cash":0.06391,"bonds":0.167547,"corp":0.056496,"homes":0.082155,"gold":-0.094477,"cpi":0.055703},{"year":1971,"stocks":0.142212,"cash":0.043343,"bonds":0.097869,"corp":0.140015,"homes":0.042449,"gold":0.166934,"cpi":0.032663},{"year":1972,"stocks":0.187554,"cash":0.040618,"bonds":0.028184,"corp":0.114091,"homes":0.029757,"gold":0.48785,"cpi":0.034063},{"year":1973,"stocks":-0.14308,"cash":0.070354,"bonds":0.036587,"corp":0.04318,"homes":0.034221,"gold":0.729584,"cpi":0.087059},{"year":1974,"stocks":-0.259018,"cash":0.078458,"bonds":0.019886,"corp":-0.043807,"homes":0.100735,"gold":0.66147,"cpi":0.123377},{"year":1975,"stocks":0.369951,"cash":0.057864,"bonds":0.036053,"corp":0.1105,"homes":0.067737,"gold":-0.247989,"cpi":0.069364},{"year":1976,"stocks":0.23831,"cash":0.049766,"bonds":0.159846,"corp":0.197528,"homes":0.081778,"gold":-0.040998,"cpi":0.048649},{"year":1977,"stocks":-0.069797,"cash":0.05261,"bonds":0.0129,"corp":0.099547,"homes":0.146548,"gold":0.226394,"cpi":0.06701},{"year":1978,"stocks":0.065093,"cash":0.071783,"bonds":-0.007776,"corp":0.031376,"homes":0.157236,"gold":0.370112,"cpi":0.090177},{"year":1979,"stocks":0.185195,"cash":0.100543,"bonds":0.006707,"corp":-0.020091,"homes":0.137425,"gold":1.265487,"cpi":0.132939},{"year":1980,"stocks":0.317352,"cash":0.113919,"bonds":-0.029897,"corp":-0.033157,"homes":0.073969,"gold":0.151855,"cpi":0.125163},{"year":1981,"stocks":-0.047024,"cash":0.140362,"bonds":0.081992,"corp":0.084624,"homes":0.05095,"gold":-0.325986,"cpi":0.089224},{"year":1982,"stocks":0.204191,"cash":0.1109,"bonds":0.328145,"corp":0.290525,"homes":0.005637,"gold":0.156226,"cpi":0.038298},{"year":1983,"stocks":0.223372,"cash":0.0895,"bonds":0.032002,"corp":0.161943,"homes":0.047495,"gold":-0.167972,"cpi":0.03791},{"year":1984,"stocks":0.061461,"cash":0.0992,"bonds":0.137334,"corp":0.156192,"homes":0.046781,"gold":-0.193776,"cpi":0.039487},{"year":1985,"stocks":0.312351,"cash":0.0772,"bonds":0.257125,"corp":0.238626,"homes":0.074714,"gold":0.060006,"cpi":0.037987},{"year":1986,"stocks":0.184946,"cash":0.0615,"bonds":0.242842,"corp":0.221461,"homes":0.096124,"gold":0.189565,"cpi":0.010979},{"year":1987,"stocks":0.058127,"cash":0.0596,"bonds":-0.049605,"corp":0.011172,"homes":0.078494,"gold":0.245273,"cpi":0.044344},{"year":1988,"stocks":0.165372,"cash":0.0689,"bonds":0.082236,"corp":0.156814,"homes":0.07221,"gold":-0.152551,"cpi":0.044194},{"year":1989,"stocks":0.314752,"cash":0.0839,"bonds":0.176936,"corp":0.163121,"homes":0.043943,"gold":-0.028397,"cpi":0.046473},{"year":1990,"stocks":-0.030645,"cash":0.0775,"bonds":0.062354,"corp":0.056478,"homes":-0.006863,"gold":-0.031109,"cpi":0.061063},{"year":1991,"stocks":0.302348,"cash":0.0554,"bonds":0.150045,"corp":0.164,"homes":-0.001685,"gold":-0.085577,"cpi":0.030643},{"year":1992,"stocks":0.074937,"cash":0.0351,"bonds":0.093616,"corp":0.136829,"homes":0.008175,"gold":-0.057341,"cpi":0.029007},{"year":1993,"stocks":0.099671,"cash":0.0307,"bonds":0.14211,"corp":0.164446,"homes":0.021566,"gold":0.17678,"cpi":0.027484},{"year":1994,"stocks":0.013259,"cash":0.0437,"bonds":-0.080367,"corp":-0.012314,"homes":0.025156,"gold":-0.021698,"cpi":0.026749},{"year":1995,"stocks":0.371952,"cash":0.0566,"bonds":0.234808,"corp":0.200875,"homes":0.01792,"gold":0.009785,"cpi":0.025384},{"year":1996,"stocks":0.22681,"cash":0.0515,"bonds":0.014286,"corp":0.052796,"homes":0.024254,"gold":-0.045866,"cpi":0.033225},{"year":1997,"stocks":0.331037,"cash":0.052,"bonds":0.099391,"corp":0.112973,"homes":0.04022,"gold":-0.214083,"cpi":0.017024},{"year":1998,"stocks":0.28338,"cash":0.0491,"bonds":0.149214,"corp":0.081044,"homes":0.064423,"gold":-0.00827,"cpi":0.016119},{"year":1999,"stocks":0.208854,"cash":0.0478,"bonds":-0.082542,"corp":0.009706,"homes":0.076793,"gold":0.008513,"cpi":0.026846},{"year":2000,"stocks":-0.090318,"cash":0.06,"bonds":0.166553,"corp":0.093784,"homes":0.092926,"gold":-0.054436,"cpi":0.033868},{"year":2001,"stocks":-0.118498,"cash":0.0348,"bonds":0.055722,"corp":0.085966,"homes":0.06676,"gold":0.007469,"cpi":0.015517},{"year":2002,"stocks":-0.21966,"cash":0.0164,"bonds":0.151164,"corp":0.120563,"homes":0.09561,"gold":0.255696,"cpi":0.023769},{"year":2003,"stocks":0.283558,"cash":0.0103,"bonds":0.003753,"corp":0.123826,"homes":0.098135,"gold":0.198877,"cpi":0.018795},{"year":2004,"stocks":0.107428,"cash":0.014,"bonds":0.044907,"corp":0.103295,"homes":0.136383,"gold":0.046486,"cpi":0.032556},{"year":2005,"stocks":0.048345,"cash":0.0322,"bonds":0.028675,"corp":0.051326,"homes":0.135096,"gold":0.177686,"cpi":0.034157},{"year":2006,"stocks":0.156126,"cash":0.0485,"bonds":0.01961,"corp":0.052684,"homes":0.017328,"gold":0.231969,"cpi":0.025407},{"year":2007,"stocks":0.054847,"cash":0.0448,"bonds":0.102099,"corp":0.049049,"homes":-0.053993,"gold":0.319225,"cpi":0.040813},{"year":2008,"stocks":-0.365523,"cash":0.014,"bonds":0.201013,"corp":-0.034445,"homes":-0.119952,"gold":0.043178,"cpi":0.000914},{"year":2009,"stocks":0.259352,"cash":0.0015,"bonds":-0.111167,"corp":0.199585,"homes":-0.03854,"gold":0.250359,"cpi":0.027213},{"year":2010,"stocks":0.148211,"cash":0.0014,"bonds":0.084629,"corp":0.094019,"homes":-0.041175,"gold":0.292414,"cpi":0.014957},{"year":2011,"stocks":0.020984,"cash":0.0005,"bonds":0.160353,"corp":0.12256,"homes":-0.038855,"gold":0.120242,"cpi":0.029624},{"year":2012,"stocks":0.158906,"cash":0.0009,"bonds":0.029716,"corp":0.093999,"homes":0.06436,"gold":0.056843,"cpi":0.01741},{"year":2013,"stocks":0.321451,"cash":0.0006,"bonds":-0.091046,"corp":-0.011253,"homes":0.107187,"gold":-0.276142,"cpi":0.015017},{"year":2014,"stocks":0.135244,"cash":0.0003,"bonds":0.107462,"corp":0.107464,"homes":0.045034,"gold":0.001245,"cpi":0.007565},{"year":2015,"stocks":0.013789,"cash":0.0005,"bonds":0.012843,"corp":-0.015009,"homes":0.051948,"gold":-0.121061,"cpi":0.007295},{"year":2016,"stocks":0.117731,"cash":0.0032,"bonds":0.006906,"corp":0.115245,"homes":0.053055,"gold":0.081038,"cpi":0.020746},{"year":2017,"stocks":0.216055,"cash":0.0095,"bonds":0.028017,"corp":0.091513,"homes":0.062069,"gold":0.126625,"cpi":0.021091},{"year":2018,"stocks":-0.042269,"cash":0.0197,"bonds":-0.000167,"corp":-0.031827,"homes":0.045176,"gold":-0.009295,"cpi":0.019102},{"year":2019,"stocks":0.312117,"cash":0.0211,"bonds":0.096356,"corp":0.152478,"homes":0.036852,"gold":0.190774,"cpi":0.022851},{"year":2020,"stocks":0.180232,"cash":0.0036,"bonds":0.113319,"corp":0.106012,"homes":0.104266,"gold":0.241694,"cpi":0.01362},{"year":2021,"stocks":0.284689,"cash":0.0004,"bonds":-0.04416,"corp":0.010161,"homes":0.188646,"gold":-0.037544,"cpi":0.070364},{"year":2022,"stocks":-0.180375,"cash":0.0209,"bonds":-0.178282,"corp":-0.152281,"homes":0.056518,"gold":0.005494,"cpi":0.064544},{"year":2023,"stocks":0.260607,"cash":0.0528,"bonds":0.0388,"corp":0.087357,"homes":0.056784,"gold":0.132621,"cpi":0.033521},{"year":2024,"stocks":0.248786,"cash":0.0518,"bonds":-0.016372,"corp":0.017364,"homes":0.039634,"gold":0.25957,"cpi":0.028881},{"year":2025,"stocks":0.177237,"cash":0.0421,"bonds":0.077955,"corp":0.069627,"homes":0.015757,"gold":0.662158,"cpi":0.026771}];
+const FIRST = 1928, LAST = 2025;
+const ASSETS = [
+ {key:'stocks',name:'Stocks (S&P 500)',color:'--s1'},
+ {key:'bonds',name:'Treasury bonds',color:'--s2'},
+ {key:'gold',name:'Gold',color:'--s3'},
+ {key:'cash',name:'Cash (T-bills)',color:'--s4',off:true},
+ {key:'corp',name:'Corporate bonds',color:'--s5',off:true},
+ {key:'homes',name:'Home prices',color:'--s6',off:true},
+];
+const INFL = {key:'cpi',name:'Inflation',color:'--ink2',dash:true};
+const hidden = new Set(ASSETS.filter(a=>a.off).map(a=>a.key));
+const $ = id => document.getElementById(id);
+const el = (tag, attrs={}, parent) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent?.appendChild(n); return n; };
+
+const money = v => '$' + (v >= 1000 ? Math.round(v).toLocaleString('en-US') : v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}));
+const axisMoney = v => '$' + new Intl.NumberFormat('en-US',{notation:v>=10000?'compact':'standard',maximumFractionDigits:2}).format(v);
+const pct = (r, sign=true) => (sign && r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r*100).toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1}) + '%';
+const signed = r => `<span class="${r<0?'neg':''}">${pct(r)}</span>`;
+const dot = s => `<span class="dot" style="background:var(${s.color})"></span>`;
+
+function compute(start, end) {
+  const rows = DATA.filter(d => d.year >= start && d.year <= end);
+  const n = rows.length;
+  const grow = key => rows.reduce((path, d) => (path.push(path.at(-1) * (1 + d[key])), path), [1]);
+  const cpi = grow('cpi');
+  const series = {};
+  for (const s of [...ASSETS, INFL]) {
+    const path = grow(s.key), returns = rows.map(d => d[s.key]);
+    const total = path[n] - 1, annual = Math.pow(path[n], 1/n) - 1;
+    const realPath = path.map((v, i) => v / cpi[i]);
+    const mean = returns.reduce((a,b)=>a+b,0) / n;
+    let peak = 1, drawdown = 0;
+    for (const v of path) { peak = Math.max(peak, v); drawdown = Math.min(drawdown, v/peak - 1); }
+    const best = returns.indexOf(Math.max(...returns)), worst = returns.indexOf(Math.min(...returns));
+    series[s.key] = {path, realPath, total, annual,
+      realTotal: realPath[n] - 1, realAnnual: Math.pow(realPath[n], 1/n) - 1,
+      volatility: n > 1 ? Math.sqrt(returns.reduce((a,r)=>a+(r-mean)**2,0)/(n-1)) : null,
+      drawdown, best: {year: rows[best].year, r: returns[best]}, worst: {year: rows[worst].year, r: returns[worst]},
+      down: returns.filter(r => r < 0).length,
+      beat: rows.filter(d => d[s.key] > d.cpi).length};
+  }
+  return {rows, n, start, end, series};
+}
+
+function renderTiles(c, amount) {
+  const infl = c.series.cpi;
+  const tile = (k, v, s) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+  $('tiles').innerHTML =
+    tile(`${dot(INFL)}Cumulative inflation`, pct(infl.total), `${c.n} year${c.n>1?'s':''}, ${c.start}–${c.end}`) +
+    tile(`${dot(INFL)}Annualized inflation`, pct(infl.annual), 'per year, compounded') +
+    tile('To keep the same buying power', money(amount * (1+infl.total)), `needed at end of ${c.end} to match ${money(amount)}`) +
+    tile(`${money(amount)} kept as idle cash`, money(amount / (1+infl.total)), `buying power left, in start-of-${c.start} dollars (${pct(1/(1+infl.total)-1)})`) +
+    ASSETS.slice(0,3).map(a => { const s = c.series[a.key];
+      return tile(dot(a) + a.name, money(amount * (1+s.total)), `${signed(s.total)} total · ${signed(s.annual)} a year<br>after inflation: ${signed(s.realAnnual)} a year`); }).join('');
+}
+
+function renderStats(c, amount) {
+  const cols = [...ASSETS, INFL];
+  const rows = [
+    ['Before inflation'],
+    ['Ending value', s => money(amount*(1+s.total))],
+    ['Gain or loss', s => (s.total<0?'−':'+') + money(Math.abs(amount*s.total))],
+    ['Cumulative return', s => signed(s.total)],
+    ['Annualized return', s => signed(s.annual)],
+    ['Multiple of original', s => (1+s.total).toFixed(2) + '×'],
+    ['After inflation (start-year dollars)'],
+    ['Real ending value', s => money(amount*(1+s.realTotal)), true],
+    ['Real cumulative return', s => signed(s.realTotal), true],
+    ['Real annualized return', s => signed(s.realAnnual), true],
+    ['Risk'],
+    ['Volatility (std. dev. of yearly returns)', s => s.volatility === null ? '–' : pct(s.volatility, false)],
+    ['Worst peak-to-trough fall', s => pct(s.drawdown)],
+    ['Best year', s => `${signed(s.best.r)} (${s.best.year})`],
+    ['Worst year', s => `${signed(s.worst.r)} (${s.worst.year})`],
+    ['Years with a loss', s => `${s.down} of ${c.n}`],
+    ['Years that beat inflation', s => `${s.beat} of ${c.n}`, true],
+  ];
+  $('stats').innerHTML = `<thead><tr><th></th>${cols.map(a=>`<th>${dot(a)}${a.name}</th>`).join('')}</tr></thead><tbody>` +
+    rows.map(([label, fn, assetsOnly]) => !fn ? `<tr class="group"><td>${label}</td><td colspan="${cols.length}"></td></tr>`
+      : `<tr><td>${label}</td>${cols.map(a => `<td>${assetsOnly && a === INFL ? '–' : fn(c.series[a.key])}</td>`).join('')}</tr>`).join('') + '</tbody>';
+}
+
+function renderYears(c) {
+  const cols = [...ASSETS, INFL];
+  $('years').innerHTML = `<thead><tr><th>Year</th>${cols.map(a=>`<th>${a.name}</th>`).join('')}</tr></thead><tbody>` +
+    c.rows.map(d => `<tr><td>${d.year}</td>${cols.map(a=>`<td>${signed(d[a.key])}</td>`).join('')}</tr>`).join('') + '</tbody>';
+}
+
+function renderChart(c, amount) {
+  const svg = $('chart'), real = $('real').getAttribute('aria-pressed') === 'true', log = $('log').getAttribute('aria-pressed') === 'true';
+  const shown = [...ASSETS, INFL].filter(s => !hidden.has(s.key) && !(real && s === INFL));
+  const W = $('chartwrap').clientWidth, H = 360, m = {l:56, r:8, t:8, b:24};
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px'; svg.innerHTML = ''; $('tip').style.display = 'none';
+  $('charttitle').textContent = `Value of ${money(amount)} at each year end` + (real ? `, in start-of-${c.start} dollars` : '');
+  if (!shown.length) return;
+  const value = (s, i) => amount * c.series[s.key][real ? 'realPath' : 'path'][i];
+  const all = shown.flatMap(s => c.series[s.key].path.map((_, i) => value(s, i)));
+  let lo = Math.min(...all), hi = Math.max(...all), ticks = [];
+  if (log) {
+    lo /= 1.08; hi *= 1.08;
+    const decades = Math.log10(hi/lo), mults = decades > 3 ? [1] : decades > 1.2 ? [1,2,5] : [1,1.5,2,3,4,5,7];
+    for (let p = Math.floor(Math.log10(lo)); p <= Math.ceil(Math.log10(hi)); p++)
+      for (const k of mults) { const v = k * 10**p; if (v >= lo && v <= hi) ticks.push(v); }
+  }
+  if (ticks.length < 2) {
+    const bottom = log ? lo : 0, raw = (hi - bottom)/5, p = 10**Math.floor(Math.log10(raw)), step = [1,2,5,10].find(k => k*p >= raw) * p;
+    if (!log) { lo = 0; hi = Math.ceil(hi/step)*step; }
+    ticks = [];
+    for (let v = Math.ceil(lo/step)*step; v <= hi + step/1e6; v += step) ticks.push(v);
+  }
+  const x = i => m.l + (W-m.l-m.r) * i / c.n;
+  const f = log ? Math.log : v => v;
+  const y = v => H - m.b - (H-m.t-m.b) * (f(v)-f(lo)) / (f(hi)-f(lo));
+  for (const t of ticks) {
+    el('line', {x1:m.l, x2:W-m.r, y1:y(t), y2:y(t), stroke:'var(--grid)'}, svg);
+    el('text', {x:m.l-8, y:y(t)+4, 'text-anchor':'end'}, svg).textContent = axisMoney(t);
+  }
+  // Point i is the end of year start+i-1; point 0 is the initial investment.
+  const every = Math.max(1, Math.ceil(c.n / Math.max(2, (W-m.l)/60)));
+  for (let i = 0; i <= c.n; i += every)
+    el('text', {x:x(i), y:H-6, 'text-anchor': i === 0 ? 'start' : i === c.n ? 'end' : 'middle'}, svg).textContent = i === 0 ? 'Start' : c.start + i - 1;
+  for (const s of shown)
+    el('path', {d:'M' + c.series[s.key].path.map((_, i) => `${x(i)},${y(value(s,i))}`).join('L'), fill:'none', stroke:`var(${s.color})`, 'stroke-width':2, 'stroke-linejoin':'round', ...(s.dash ? {'stroke-dasharray':'5 4'} : {})}, svg);
+  const cursor = el('g', {}, svg);
+  const hit = el('rect', {x:m.l, y:m.t, width:W-m.l-m.r, height:H-m.t-m.b, fill:'transparent'}, svg);
+  const hide = () => { cursor.innerHTML = ''; $('tip').style.display = 'none'; };
+  hit.onpointerleave = hide;
+  hit.onpointermove = hit.onpointerdown = e => {
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    const i = Math.max(0, Math.min(c.n, Math.round((px-m.l) / (W-m.l-m.r) * c.n)));
+    cursor.innerHTML = '';
+    el('line', {x1:x(i), x2:x(i), y1:m.t, y2:H-m.b, stroke:'var(--axis)'}, cursor);
+    for (const s of shown) el('circle', {cx:x(i), cy:y(value(s,i)), r:4, fill:`var(${s.color})`, stroke:'var(--surface)', 'stroke-width':2}, cursor);
+    const tip = $('tip');
+    tip.innerHTML = `<b>${i === 0 ? 'Start of ' + c.start : 'End of ' + (c.start+i-1)}</b>` +
+      [...shown].sort((a,b) => value(b,i) - value(a,i)).map(s => `<div><span>${dot(s)}${s.name}</span><b>${money(value(s,i))}</b></div>`).join('');
+    tip.style.display = 'block';
+    tip.style.left = Math.max(0, x(i) + 12 + tip.offsetWidth > W ? x(i) - 12 - tip.offsetWidth : x(i) + 12) + 'px';
+    tip.style.top = m.t + 'px';
+  };
+}
+
+function update() {
+  const amount = Number($('amount').value), start = Number($('start').value), end = Number($('end').value);
+  let error = '';
+  if (!(amount > 0 && Number.isFinite(amount))) error = 'Enter an amount greater than zero.';
+  else if (![start,end].every(v => Number.isInteger(v) && v >= FIRST && v <= LAST)) error = `Years must be whole numbers from ${FIRST} to ${LAST}.`;
+  else if (start > end) error = 'The start year must not be after the end year.';
+  $('error').textContent = error;
+  $('results').hidden = !!error;
+  for (const b of $('presets').children) b.setAttribute('aria-pressed', Number(b.dataset.start) === start && end === LAST);
+  if (error) return;
+  const c = compute(start, end);
+  renderTiles(c, amount); renderChart(c, amount); renderStats(c, amount); renderYears(c);
+  // Keeps the inputs in the URL for bookmarking. Sandboxed frames (about:srcdoc previews) forbid this.
+  try { history.replaceState(null, '', '#' + new URLSearchParams({amount, start, end})); }
+  catch (e) { if (e.name !== 'SecurityError') throw e; }
+}
+
+for (const id of ['start','end']) Object.assign($(id), {min: FIRST, max: LAST});
+for (const [label, start] of [['Last 10 years', LAST-9], ['Last 30 years', LAST-29], ['Since 1971', 1971], ['All data', FIRST]]) {
+  const b = Object.assign(document.createElement('button'), {type:'button', textContent:label});
+  b.dataset.start = start;
+  b.onclick = () => { $('start').value = start; $('end').value = LAST; update(); };
+  $('presets').appendChild(b);
+}
+for (const s of [...ASSETS, INFL]) {
+  const b = Object.assign(document.createElement('button'), {type:'button', innerHTML: dot(s) + s.name + (s.dash ? ' (dashed)' : '')});
+  b.setAttribute('aria-pressed', !hidden.has(s.key));
+  b.onclick = () => { hidden.has(s.key) ? hidden.delete(s.key) : hidden.add(s.key); b.setAttribute('aria-pressed', !hidden.has(s.key)); update(); };
+  $('legend').appendChild(b);
+}
+for (const id of ['real','log']) $(id).onclick = e => { e.target.setAttribute('aria-pressed', e.target.getAttribute('aria-pressed') !== 'true'); update(); };
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) if (['amount','start','end'].includes(k)) $(k).value = v;
+$('form').oninput = update;
+addEventListener('resize', update);
+update();
+</script>
+</body>
+</html>

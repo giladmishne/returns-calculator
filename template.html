@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Investment returns vs. inflation</title>
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--border:rgba(11,11,11,.10);
+--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--bad:#dc3c3d}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--border:rgba(255,255,255,.10);
+--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--bad:#eb6263}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:0 0 12px}
+p{margin:0 0 8px}.muted{color:var(--ink2)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;margin-top:16px}
+form{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;color:var(--ink2);font-size:12px}
+input[type=number]{font:inherit;font-size:16px;width:130px;padding:6px 8px;border:1px solid var(--axis);border-radius:6px;background:var(--surface);color:var(--ink)}
+button{font:inherit;padding:6px 10px;border:1px solid var(--axis);border-radius:6px;background:var(--surface);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#error{color:var(--bad);margin-top:8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-top:16px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px}
+.tile .k{color:var(--ink2);font-size:12px}.tile .v{font-size:26px;font-weight:600;margin:2px 0}
+.tile .s{color:var(--ink2);font-size:12px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;text-align:right;border-bottom:1px solid var(--grid);white-space:nowrap}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--surface)}
+thead th{color:var(--ink2);font-weight:500;font-size:12px}
+tr.group td{color:var(--ink2);font-size:12px;padding-top:14px;font-weight:600}
+.neg{color:var(--bad)}
+#legend{margin:10px 0 4px}
+#legend button{display:flex;align-items:center}
+#legend button[aria-pressed=false]{opacity:.4}
+#legend button[aria-pressed=true]{background:var(--surface);color:var(--ink);border-color:var(--axis)}
+#chartwrap{position:relative}
+svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
+svg text{fill:var(--ink2);font-size:11px;font-variant-numeric:tabular-nums}
+#tip{position:absolute;pointer-events:none;display:none;background:var(--surface);border:1px solid var(--axis);border-radius:8px;padding:8px 10px;font-size:12px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+#tip div{display:flex;gap:12px;justify-content:space-between}
+details summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>What would it be worth?</h1>
+<p class="muted">US stocks, bonds, gold, cash and housing against inflation. Money goes in at the start of the first year and is valued at the end of the last year.</p>
+
+<section class="card">
+<form id="form" onsubmit="return false">
+<label>Amount (USD)<input id="amount" type="number" min="0.01" step="any" value="100"></label>
+<label>Start year<input id="start" type="number" step="1" value="1971"></label>
+<label>End year<input id="end" type="number" step="1" value="2003"></label>
+<div class="row" id="presets"></div>
+</form>
+<div id="error" role="alert"></div>
+</section>
+
+<div id="results">
+<div class="tiles" id="tiles"></div>
+
+<section class="card">
+<h2 id="charttitle">Growth over time</h2>
+<div class="row">
+<button id="real" aria-pressed="false">Adjust for inflation</button>
+<button id="log" aria-pressed="true">Log scale</button>
+</div>
+<div class="row" id="legend"></div>
+<div id="chartwrap"><svg id="chart" role="img" aria-label="Value of the investment at each year end"></svg><div id="tip"></div></div>
+</section>
+
+<section class="card">
+<h2>Comparison</h2>
+<div class="scroll"><table id="stats"></table></div>
+</section>
+
+<section class="card">
+<details><summary>Year-by-year returns</summary><div class="scroll"><table id="years"></table></div></details>
+</section>
+</div>
+
+<section class="card muted">
+<p><b>Sources.</b> Asset returns and year-end gold prices: Aswath Damodaran, NYU Stern, <a href="https://pages.stern.nyu.edu/~adamodar/pc/datasets/histretSP.xls">histretSP.xls</a>. Inflation: CPI-U, not seasonally adjusted (FRED series CPIAUCNS), December to December. Full calendar years __FIRST__–__LAST__.</p>
+<p><b>What the series mean.</b> Stocks: S&amp;P 500 with dividends reinvested. Treasury bonds: 10-year, total return. Corporate bonds: Baa rated. Cash: 3-month T-bills. Home prices: price change only, with no rent, upkeep, property tax or mortgage. Gold: price change only.</p>
+<p><b>Caveats.</b> No taxes, fees or trading costs. Gold's price was fixed by the government for much of the period before 1971, and private US ownership was restricted from 1933 to 1974. Volatility and drawdown use year-end values, so falls within a year are not captured. Calculators that use annual-average CPI will give slightly different inflation figures.</p>
+</section>
+</main>
+<script>
+const DATA = __DATA__;
+const FIRST = __FIRST__, LAST = __LAST__;
+const ASSETS = [
+ {key:'stocks',name:'Stocks (S&P 500)',color:'--s1'},
+ {key:'bonds',name:'Treasury bonds',color:'--s2'},
+ {key:'gold',name:'Gold',color:'--s3'},
+ {key:'cash',name:'Cash (T-bills)',color:'--s4',off:true},
+ {key:'corp',name:'Corporate bonds',color:'--s5',off:true},
+ {key:'homes',name:'Home prices',color:'--s6',off:true},
+];
+const INFL = {key:'cpi',name:'Inflation',color:'--ink2',dash:true};
+const hidden = new Set(ASSETS.filter(a=>a.off).map(a=>a.key));
+const $ = id => document.getElementById(id);
+const el = (tag, attrs={}, parent) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent?.appendChild(n); return n; };
+
+const money = v => '$' + (v >= 1000 ? Math.round(v).toLocaleString('en-US') : v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}));
+const axisMoney = v => '$' + new Intl.NumberFormat('en-US',{notation:v>=10000?'compact':'standard',maximumFractionDigits:2}).format(v);
+const pct = (r, sign=true) => (sign && r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r*100).toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1}) + '%';
+const signed = r => `<span class="${r<0?'neg':''}">${pct(r)}</span>`;
+const dot = s => `<span class="dot" style="background:var(${s.color})"></span>`;
+
+function compute(start, end) {
+  const rows = DATA.filter(d => d.year >= start && d.year <= end);
+  const n = rows.length;
+  const grow = key => rows.reduce((path, d) => (path.push(path.at(-1) * (1 + d[key])), path), [1]);
+  const cpi = grow('cpi');
+  const series = {};
+  for (const s of [...ASSETS, INFL]) {
+    const path = grow(s.key), returns = rows.map(d => d[s.key]);
+    const total = path[n] - 1, annual = Math.pow(path[n], 1/n) - 1;
+    const realPath = path.map((v, i) => v / cpi[i]);
+    const mean = returns.reduce((a,b)=>a+b,0) / n;
+    let peak = 1, drawdown = 0;
+    for (const v of path) { peak = Math.max(peak, v); drawdown = Math.min(drawdown, v/peak - 1); }
+    const best = returns.indexOf(Math.max(...returns)), worst = returns.indexOf(Math.min(...returns));
+    series[s.key] = {path, realPath, total, annual,
+      realTotal: realPath[n] - 1, realAnnual: Math.pow(realPath[n], 1/n) - 1,
+      volatility: n > 1 ? Math.sqrt(returns.reduce((a,r)=>a+(r-mean)**2,0)/(n-1)) : null,
+      drawdown, best: {year: rows[best].year, r: returns[best]}, worst: {year: rows[worst].year, r: returns[worst]},
+      down: returns.filter(r => r < 0).length,
+      beat: rows.filter(d => d[s.key] > d.cpi).length};
+  }
+  return {rows, n, start, end, series};
+}
+
+function renderTiles(c, amount) {
+  const infl = c.series.cpi;
+  const tile = (k, v, s) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+  $('tiles').innerHTML =
+    tile(`${dot(INFL)}Cumulative inflation`, pct(infl.total), `${c.n} year${c.n>1?'s':''}, ${c.start}–${c.end}`) +
+    tile(`${dot(INFL)}Annualized inflation`, pct(infl.annual), 'per year, compounded') +
+    tile('To keep the same buying power', money(amount * (1+infl.total)), `needed at end of ${c.end} to match ${money(amount)}`) +
+    tile(`${money(amount)} kept as idle cash`, money(amount / (1+infl.total)), `buying power left, in start-of-${c.start} dollars (${pct(1/(1+infl.total)-1)})`) +
+    ASSETS.slice(0,3).map(a => { const s = c.series[a.key];
+      return tile(dot(a) + a.name, money(amount * (1+s.total)), `${signed(s.total)} total · ${signed(s.annual)} a year<br>after inflation: ${signed(s.realAnnual)} a year`); }).join('');
+}
+
+function renderStats(c, amount) {
+  const cols = [...ASSETS, INFL];
+  const rows = [
+    ['Before inflation'],
+    ['Ending value', s => money(amount*(1+s.total))],
+    ['Gain or loss', s => (s.total<0?'−':'+') + money(Math.abs(amount*s.total))],
+    ['Cumulative return', s => signed(s.total)],
+    ['Annualized return', s => signed(s.annual)],
+    ['Multiple of original', s => (1+s.total).toFixed(2) + '×'],
+    ['After inflation (start-year dollars)'],
+    ['Real ending value', s => money(amount*(1+s.realTotal)), true],
+    ['Real cumulative return', s => signed(s.realTotal), true],
+    ['Real annualized return', s => signed(s.realAnnual), true],
+    ['Risk'],
+    ['Volatility (std. dev. of yearly returns)', s => s.volatility === null ? '–' : pct(s.volatility, false)],
+    ['Worst peak-to-trough fall', s => pct(s.drawdown)],
+    ['Best year', s => `${signed(s.best.r)} (${s.best.year})`],
+    ['Worst year', s => `${signed(s.worst.r)} (${s.worst.year})`],
+    ['Years with a loss', s => `${s.down} of ${c.n}`],
+    ['Years that beat inflation', s => `${s.beat} of ${c.n}`, true],
+  ];
+  $('stats').innerHTML = `<thead><tr><th></th>${cols.map(a=>`<th>${dot(a)}${a.name}</th>`).join('')}</tr></thead><tbody>` +
+    rows.map(([label, fn, assetsOnly]) => !fn ? `<tr class="group"><td>${label}</td><td colspan="${cols.length}"></td></tr>`
+      : `<tr><td>${label}</td>${cols.map(a => `<td>${assetsOnly && a === INFL ? '–' : fn(c.series[a.key])}</td>`).join('')}</tr>`).join('') + '</tbody>';
+}
+
+function renderYears(c) {
+  const cols = [...ASSETS, INFL];
+  $('years').innerHTML = `<thead><tr><th>Year</th>${cols.map(a=>`<th>${a.name}</th>`).join('')}</tr></thead><tbody>` +
+    c.rows.map(d => `<tr><td>${d.year}</td>${cols.map(a=>`<td>${signed(d[a.key])}</td>`).join('')}</tr>`).join('') + '</tbody>';
+}
+
+function renderChart(c, amount) {
+  const svg = $('chart'), real = $('real').getAttribute('aria-pressed') === 'true', log = $('log').getAttribute('aria-pressed') === 'true';
+  const shown = [...ASSETS, INFL].filter(s => !hidden.has(s.key) && !(real && s === INFL));
+  const W = $('chartwrap').clientWidth, H = 360, m = {l:56, r:8, t:8, b:24};
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px'; svg.innerHTML = ''; $('tip').style.display = 'none';
+  $('charttitle').textContent = `Value of ${money(amount)} at each year end` + (real ? `, in start-of-${c.start} dollars` : '');
+  if (!shown.length) return;
+  const value = (s, i) => amount * c.series[s.key][real ? 'realPath' : 'path'][i];
+  const all = shown.flatMap(s => c.series[s.key].path.map((_, i) => value(s, i)));
+  let lo = Math.min(...all), hi = Math.max(...all), ticks = [];
+  if (log) {
+    lo /= 1.08; hi *= 1.08;
+    const decades = Math.log10(hi/lo), mults = decades > 3 ? [1] : decades > 1.2 ? [1,2,5] : [1,1.5,2,3,4,5,7];
+    for (let p = Math.floor(Math.log10(lo)); p <= Math.ceil(Math.log10(hi)); p++)
+      for (const k of mults) { const v = k * 10**p; if (v >= lo && v <= hi) ticks.push(v); }
+  }
+  if (ticks.length < 2) {
+    const bottom = log ? lo : 0, raw = (hi - bottom)/5, p = 10**Math.floor(Math.log10(raw)), step = [1,2,5,10].find(k => k*p >= raw) * p;
+    if (!log) { lo = 0; hi = Math.ceil(hi/step)*step; }
+    ticks = [];
+    for (let v = Math.ceil(lo/step)*step; v <= hi + step/1e6; v += step) ticks.push(v);
+  }
+  const x = i => m.l + (W-m.l-m.r) * i / c.n;
+  const f = log ? Math.log : v => v;
+  const y = v => H - m.b - (H-m.t-m.b) * (f(v)-f(lo)) / (f(hi)-f(lo));
+  for (const t of ticks) {
+    el('line', {x1:m.l, x2:W-m.r, y1:y(t), y2:y(t), stroke:'var(--grid)'}, svg);
+    el('text', {x:m.l-8, y:y(t)+4, 'text-anchor':'end'}, svg).textContent = axisMoney(t);
+  }
+  // Point i is the end of year start+i-1; point 0 is the initial investment.
+  const every = Math.max(1, Math.ceil(c.n / Math.max(2, (W-m.l)/60)));
+  for (let i = 0; i <= c.n; i += every)
+    el('text', {x:x(i), y:H-6, 'text-anchor': i === 0 ? 'start' : i === c.n ? 'end' : 'middle'}, svg).textContent = i === 0 ? 'Start' : c.start + i - 1;
+  for (const s of shown)
+    el('path', {d:'M' + c.series[s.key].path.map((_, i) => `${x(i)},${y(value(s,i))}`).join('L'), fill:'none', stroke:`var(${s.color})`, 'stroke-width':2, 'stroke-linejoin':'round', ...(s.dash ? {'stroke-dasharray':'5 4'} : {})}, svg);
+  const cursor = el('g', {}, svg);
+  const hit = el('rect', {x:m.l, y:m.t, width:W-m.l-m.r, height:H-m.t-m.b, fill:'transparent'}, svg);
+  const hide = () => { cursor.innerHTML = ''; $('tip').style.display = 'none'; };
+  hit.onpointerleave = hide;
+  hit.onpointermove = hit.onpointerdown = e => {
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    const i = Math.max(0, Math.min(c.n, Math.round((px-m.l) / (W-m.l-m.r) * c.n)));
+    cursor.innerHTML = '';
+    el('line', {x1:x(i), x2:x(i), y1:m.t, y2:H-m.b, stroke:'var(--axis)'}, cursor);
+    for (const s of shown) el('circle', {cx:x(i), cy:y(value(s,i)), r:4, fill:`var(${s.color})`, stroke:'var(--surface)', 'stroke-width':2}, cursor);
+    const tip = $('tip');
+    tip.innerHTML = `<b>${i === 0 ? 'Start of ' + c.start : 'End of ' + (c.start+i-1)}</b>` +
+      [...shown].sort((a,b) => value(b,i) - value(a,i)).map(s => `<div><span>${dot(s)}${s.name}</span><b>${money(value(s,i))}</b></div>`).join('');
+    tip.style.display = 'block';
+    tip.style.left = Math.max(0, x(i) + 12 + tip.offsetWidth > W ? x(i) - 12 - tip.offsetWidth : x(i) + 12) + 'px';
+    tip.style.top = m.t + 'px';
+  };
+}
+
+function update() {
+  const amount = Number($('amount').value), start = Number($('start').value), end = Number($('end').value);
+  let error = '';
+  if (!(amount > 0 && Number.isFinite(amount))) error = 'Enter an amount greater than zero.';
+  else if (![start,end].every(v => Number.isInteger(v) && v >= FIRST && v <= LAST)) error = `Years must be whole numbers from ${FIRST} to ${LAST}.`;
+  else if (start > end) error = 'The start year must not be after the end year.';
+  $('error').textContent = error;
+  $('results').hidden = !!error;
+  for (const b of $('presets').children) b.setAttribute('aria-pressed', Number(b.dataset.start) === start && end === LAST);
+  if (error) return;
+  const c = compute(start, end);
+  renderTiles(c, amount); renderChart(c, amount); renderStats(c, amount); renderYears(c);
+  // Keeps the inputs in the URL for bookmarking. Sandboxed frames (about:srcdoc previews) forbid this.
+  try { history.replaceState(null, '', '#' + new URLSearchParams({amount, start, end})); }
+  catch (e) { if (e.name !== 'SecurityError') throw e; }
+}
+
+for (const id of ['start','end']) Object.assign($(id), {min: FIRST, max: LAST});
+for (const [label, start] of [['Last 10 years', LAST-9], ['Last 30 years', LAST-29], ['Since 1971', 1971], ['All data', FIRST]]) {
+  const b = Object.assign(document.createElement('button'), {type:'button', textContent:label});
+  b.dataset.start = start;
+  b.onclick = () => { $('start').value = start; $('end').value = LAST; update(); };
+  $('presets').appendChild(b);
+}
+for (const s of [...ASSETS, INFL]) {
+  const b = Object.assign(document.createElement('button'), {type:'button', innerHTML: dot(s) + s.name + (s.dash ? ' (dashed)' : '')});
+  b.setAttribute('aria-pressed', !hidden.has(s.key));
+  b.onclick = () => { hidden.has(s.key) ? hidden.delete(s.key) : hidden.add(s.key); b.setAttribute('aria-pressed', !hidden.has(s.key)); update(); };
+  $('legend').appendChild(b);
+}
+for (const id of ['real','log']) $(id).onclick = e => { e.target.setAttribute('aria-pressed', e.target.getAttribute('aria-pressed') !== 'true'); update(); };
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) if (['amount','start','end'].includes(k)) $(k).value = v;
+$('form').oninput = update;
+addEventListener('resize', update);
+update();
+</script>
+</body>
+</html>
